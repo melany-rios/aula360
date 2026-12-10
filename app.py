@@ -50,6 +50,8 @@ TIPOS_EVALUACION = [
     "Revisión de carpeta",
 ]
 
+ESTADOS_CARPETA = ["Completa", "Incompleta", "No presentó"]
+
 CONCEPTUALES = [
     "Sin registrar",
     "Excelente",
@@ -258,20 +260,17 @@ def evaluacion_por_id(evaluacion_id):
 
 def resultado_evaluacion_texto(evaluacion):
     """
-    Devuelve el texto que debe mostrarse para una evaluación.
-    La revisión de carpeta nunca se interpreta como nota numérica.
+    Texto a mostrar para una evaluación.
+    La revisión de carpeta es un estado conceptual, nunca una nota numérica.
     """
 
     if evaluacion["tipo"] == "Revisión de carpeta":
-        resultado = evaluacion.get("resultado")
-
-        if resultado == "Completa":
-            return "📁 Completa"
-
-        if resultado == "Incompleta":
-            return "📁 Incompleta"
-
-        return "Sin registrar"
+        iconos = {
+            "Completa": "📁 Completa",
+            "Incompleta": "📁 Incompleta",
+            "No presentó": "📁 No presentó",
+        }
+        return iconos.get(evaluacion.get("resultado"), "Sin registrar")
 
     resultado = evaluacion.get("resultado")
 
@@ -395,20 +394,24 @@ def obtener_alertas_alumno(alumno_id, asignacion_id):
         if x["tipo"] == "Revisión de carpeta"
     ]
 
-    incompletas = [
-        x for x in carpetas
-        if x.get("resultado") == "Incompleta"
-    ]
+    no_presento = [x for x in carpetas if x.get("resultado") == "No presentó"]
+    incompletas = [x for x in carpetas if x.get("resultado") == "Incompleta"]
+
+    if no_presento:
+        alertas.append({
+            "tipo": "Carpeta",
+            "nivel": "Seguimiento",
+            "mensaje": f"No presentó la carpeta en {len(no_presento)} oportunidad/es."
+        })
 
     if incompletas:
         alertas.append({
             "tipo": "Carpeta",
             "nivel": "Seguimiento",
-            "mensaje": "Registra carpeta incompleta."
+            "mensaje": f"Carpeta incompleta en {len(incompletas)} oportunidad/es."
         })
 
     return alertas
-
 
 def obtener_estado_alumno(alumno_id, asignacion_id):
     alertas = obtener_alertas_alumno(
@@ -2313,28 +2316,40 @@ elif modulo == "📝 Calificaciones":
 
             als = alumnos_asignacion(aid)
 
-            if als:
+            if not als:
 
-                st.markdown(
-                    "### ➕ Registrar evaluación"
+                st.info(
+                    "No hay alumnos registrados en esta asignación."
                 )
 
-                with st.form(
-                    "nueva_evaluacion"
-                ):
+            else:
+
+                # =================================================
+                # REGISTRAR
+                # =================================================
+
+                st.markdown("### ➕ Registrar evaluación")
+
+                # El tipo va FUERA del formulario para que el selector
+                # de resultado cambie al instante.
+                tipo = st.selectbox(
+                    "Tipo",
+                    TIPOS_EVALUACION,
+                    key=f"nueva_eval_tipo_{aid}"
+                )
+
+                if tipo == "Revisión de carpeta":
+                    st.info(
+                        "📁 La revisión de carpeta se registra como estado "
+                        "(Completa, Incompleta o No presentó) y no lleva nota numérica."
+                    )
+
+                with st.form(f"nueva_evaluacion_{aid}"):
 
                     al = st.selectbox(
                         "Alumno",
-                        [
-                            x["id"]
-                            for x in als
-                        ],
+                        [x["id"] for x in als],
                         format_func=alumno_nombre
-                    )
-
-                    tipo = st.selectbox(
-                        "Tipo",
-                        TIPOS_EVALUACION
                     )
 
                     fecha = st.date_input(
@@ -2342,48 +2357,30 @@ elif modulo == "📝 Calificaciones":
                         value=date.today()
                     )
 
-                    nombre = st.text_input(
-                        "Nombre / tema"
-                    )
+                    nombre = st.text_input("Nombre / tema")
 
                     if tipo == "Revisión de carpeta":
 
-                        st.info(
-                            "📁 La revisión de carpeta se registra "
-                            "como estado conceptual y no lleva nota numérica."
-                        )
-
                         resultado = st.selectbox(
                             "Estado de la carpeta",
-                            [
-                                "Completa",
-                                "Incompleta"
-                            ]
+                            ESTADOS_CARPETA
                         )
 
                     else:
 
                         resultado = st.selectbox(
                             "Nota",
-                            [
-                                "Sin registrar",
-                                1, 2, 3, 4, 5,
-                                6, 7, 8, 9, 10
-                            ]
+                            ["Sin registrar", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
                         )
 
                         if resultado == "Sin registrar":
                             resultado = None
 
-                    if st.form_submit_button(
-                        "Registrar evaluación"
-                    ):
+                    if st.form_submit_button("Registrar evaluación"):
 
                         if not nombre.strip():
 
-                            st.error(
-                                "Ingresá el nombre o tema."
-                            )
+                            st.error("Ingresá el nombre o tema.")
 
                         else:
 
@@ -2399,56 +2396,40 @@ elif modulo == "📝 Calificaciones":
                                 "resultado": resultado
                             })
 
-                            st.success(
-                                "Evaluación registrada correctamente."
-                            )
-
                             st.rerun()
 
                 # =================================================
                 # LISTADO
                 # =================================================
 
-                st.markdown(
-                    "### 📋 Evaluaciones registradas"
-                )
+                st.markdown("### 📋 Evaluaciones registradas")
 
                 evaluaciones_asignacion = [
-                    x
-                    for x in st.session_state.evaluaciones
+                    x for x in st.session_state.evaluaciones
                     if x["asignacion_id"] == aid
                 ]
 
-                datos = []
-
-                for x in evaluaciones_asignacion:
-
-                    datos.append({
-                        "ID": x["id"],
-                        "Alumno": alumno_nombre(
-                            x["alumno_id"]
-                        ),
-                        "Fecha": fecha_texto(
-                            x["fecha"]
-                        ),
-                        "Tipo": x["tipo"],
-                        "Evaluación": x["nombre"],
-                        "Resultado": resultado_evaluacion_texto(x)
-                    })
-
-                if datos:
+                if evaluaciones_asignacion:
 
                     st.dataframe(
-                        pd.DataFrame(datos),
+                        pd.DataFrame([
+                            {
+                                "ID": x["id"],
+                                "Alumno": alumno_nombre(x["alumno_id"]),
+                                "Fecha": fecha_texto(x["fecha"]),
+                                "Tipo": x["tipo"],
+                                "Evaluación": x["nombre"],
+                                "Resultado": resultado_evaluacion_texto(x)
+                            }
+                            for x in evaluaciones_asignacion
+                        ]),
                         use_container_width=True,
                         hide_index=True
                     )
 
                 else:
 
-                    st.info(
-                        "No hay evaluaciones registradas."
-                    )
+                    st.info("No hay evaluaciones registradas.")
 
                 # =================================================
                 # MODIFICAR / ELIMINAR
@@ -2458,9 +2439,7 @@ elif modulo == "📝 Calificaciones":
 
                     st.divider()
 
-                    st.markdown(
-                        "### ✏️ Modificar o 🗑️ eliminar evaluación"
-                    )
+                    st.markdown("### ✏️ Modificar o 🗑️ eliminar evaluación")
 
                     opciones_evaluaciones = {
                         x["id"]: (
@@ -2479,28 +2458,40 @@ elif modulo == "📝 Calificaciones":
                         key="evaluacion_seleccionada"
                     )
 
-                    evaluacion = evaluacion_por_id(
-                        evaluacion_id
-                    )
+                    evaluacion = evaluacion_por_id(evaluacion_id)
 
                     if evaluacion:
 
                         col_mod, col_del = st.columns(2)
 
+                        # ---------------- MODIFICAR ----------------
+
                         with col_mod:
 
-                            st.markdown(
-                                "#### ✏️ Modificar evaluación"
+                            st.markdown("#### ✏️ Modificar evaluación")
+
+                            # Tipo fuera del formulario, con clave atada
+                            # a la evaluación elegida.
+                            tipo_mod = st.selectbox(
+                                "Tipo",
+                                TIPOS_EVALUACION,
+                                index=TIPOS_EVALUACION.index(
+                                    evaluacion["tipo"]
+                                ),
+                                key=f"mod_eval_tipo_{evaluacion_id}"
                             )
 
+                            if tipo_mod == "Revisión de carpeta":
+                                st.info(
+                                    "📁 Se guardará como estado de carpeta, "
+                                    "sin nota numérica."
+                                )
+
                             with st.form(
-                                "form_modificar_evaluacion"
+                                f"form_modificar_evaluacion_{evaluacion_id}"
                             ):
 
-                                alumnos_ids = [
-                                    x["id"]
-                                    for x in als
-                                ]
+                                alumnos_ids = [x["id"] for x in als]
 
                                 alumno_mod = st.selectbox(
                                     "Alumno",
@@ -2509,16 +2500,7 @@ elif modulo == "📝 Calificaciones":
                                         evaluacion["alumno_id"]
                                     ),
                                     format_func=alumno_nombre,
-                                    key="mod_eval_alumno"
-                                )
-
-                                tipo_mod = st.selectbox(
-                                    "Tipo",
-                                    TIPOS_EVALUACION,
-                                    index=TIPOS_EVALUACION.index(
-                                        evaluacion["tipo"]
-                                    ),
-                                    key="mod_eval_tipo"
+                                    key=f"mod_eval_alumno_{evaluacion_id}"
                                 )
 
                                 fecha_mod = st.date_input(
@@ -2527,79 +2509,58 @@ elif modulo == "📝 Calificaciones":
                                         evaluacion["fecha"],
                                         "%Y-%m-%d"
                                     ).date(),
-                                    key="mod_eval_fecha"
+                                    key=f"mod_eval_fecha_{evaluacion_id}"
                                 )
 
                                 nombre_mod = st.text_input(
                                     "Nombre / tema",
                                     value=evaluacion["nombre"],
-                                    key="mod_eval_nombre"
+                                    key=f"mod_eval_nombre_{evaluacion_id}"
                                 )
 
                                 if tipo_mod == "Revisión de carpeta":
 
-                                    st.info(
-                                        "📁 Esta evaluación se guardará "
-                                        "como estado conceptual."
-                                    )
+                                    actual = evaluacion.get("resultado")
 
-                                    estados_carpeta = [
-                                        "Completa",
-                                        "Incompleta"
-                                    ]
+                                    if actual not in ESTADOS_CARPETA:
+                                        actual = ESTADOS_CARPETA[0]
 
                                     resultado_mod = st.selectbox(
                                         "Estado de la carpeta",
-                                        estados_carpeta,
-                                        index=(
-                                            estados_carpeta.index(
-                                                evaluacion["resultado"]
-                                            )
-                                            if evaluacion.get("resultado")
-                                            in estados_carpeta
-                                            else 0
-                                        ),
-                                        key="mod_eval_resultado_carpeta"
+                                        ESTADOS_CARPETA,
+                                        index=ESTADOS_CARPETA.index(actual),
+                                        key=f"mod_eval_carpeta_{evaluacion_id}"
                                     )
 
                                 else:
 
                                     opciones_nota = [
                                         "Sin registrar",
-                                        1, 2, 3, 4, 5,
-                                        6, 7, 8, 9, 10
+                                        1, 2, 3, 4, 5, 6, 7, 8, 9, 10
                                     ]
 
-                                    resultado_actual = (
-                                        evaluacion.get("resultado")
-                                        if evaluacion.get("resultado")
-                                        is not None
-                                        else "Sin registrar"
-                                    )
+                                    actual = evaluacion.get("resultado")
+
+                                    # Si venía de una carpeta, el valor
+                                    # ("Completa", etc.) no es una nota.
+                                    if actual not in opciones_nota:
+                                        actual = "Sin registrar"
 
                                     resultado_mod = st.selectbox(
                                         "Nota",
                                         opciones_nota,
-                                        index=opciones_nota.index(
-                                            resultado_actual
-                                        ),
-                                        key="mod_eval_resultado"
+                                        index=opciones_nota.index(actual),
+                                        key=f"mod_eval_nota_{evaluacion_id}"
                                     )
 
                                     if resultado_mod == "Sin registrar":
                                         resultado_mod = None
 
-                                guardar_modificacion = st.form_submit_button(
-                                    "Guardar cambios"
-                                )
-
-                                if guardar_modificacion:
+                                if st.form_submit_button("Guardar cambios"):
 
                                     if not nombre_mod.strip():
 
-                                        st.error(
-                                            "Ingresá el nombre o tema."
-                                        )
+                                        st.error("Ingresá el nombre o tema.")
 
                                     else:
 
@@ -2609,57 +2570,44 @@ elif modulo == "📝 Calificaciones":
                                         evaluacion["nombre"] = nombre_mod.strip()
                                         evaluacion["resultado"] = resultado_mod
 
-                                        st.success(
-                                            "Evaluación modificada correctamente."
-                                        )
-
                                         st.rerun()
+
+                        # ---------------- ELIMINAR ----------------
 
                         with col_del:
 
-                            st.markdown(
-                                "#### 🗑️ Eliminar evaluación"
-                            )
+                            st.markdown("#### 🗑️ Eliminar evaluación")
 
                             st.warning(
-                                "La eliminación es permanente para esta sesión de Aula360."
+                                "La eliminación es permanente para esta "
+                                "sesión de Aula360."
                             )
 
-                            confirmar_eliminacion = st.checkbox(
+                            confirmar = st.checkbox(
                                 "Confirmo que quiero eliminar esta evaluación.",
-                                key="confirmar_eliminacion_evaluacion"
+                                key=f"confirmar_eliminacion_{evaluacion_id}"
                             )
 
                             if st.button(
                                 "🗑️ Eliminar evaluación",
-                                key="eliminar_evaluacion"
+                                key=f"eliminar_evaluacion_{evaluacion_id}"
                             ):
 
-                                if not confirmar_eliminacion:
+                                if not confirmar:
 
                                     st.error(
-                                        "Marcá la casilla de confirmación antes de eliminar."
+                                        "Marcá la casilla de confirmación "
+                                        "antes de eliminar."
                                     )
 
                                 else:
 
                                     st.session_state.evaluaciones = [
-                                        x
-                                        for x in st.session_state.evaluaciones
+                                        x for x in st.session_state.evaluaciones
                                         if x["id"] != evaluacion_id
                                     ]
 
-                                    st.success(
-                                        "Evaluación eliminada correctamente."
-                                    )
-
                                     st.rerun()
-
-            else:
-
-                st.info(
-                    "No hay alumnos registrados en esta asignación."
-                )
 
         # ====================================================
         # CUATRIMESTRES
