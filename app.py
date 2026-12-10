@@ -2241,7 +2241,7 @@ elif modulo == "📅 Asistencia":
                 "El calendario indica que esta fecha afecta el dictado de clases."
             )
 
-        opciones = ["Sin registrar", "Presente", "Ausente", , "Tardanza" , "Justificado"]
+        opciones = ["Sin registrar", "Presente", "Ausente", "Tardanza" , "Justificado"]
 
         with st.form(f"form_asistencia_{aid}_{iso}"):
             nuevos = {}
