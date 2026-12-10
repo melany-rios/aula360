@@ -2241,58 +2241,43 @@ elif modulo == "📅 Asistencia":
                 "El calendario indica que esta fecha afecta el dictado de clases."
             )
 
-        for alumno in alumnos_asignacion(aid):
+        opciones = ["Sin registrar", "presente", "ausente", "justificado"]
 
-            reg = asistencia_existente(
-                alumno["id"],
-                aid,
-                iso
-            )
-
-            actual = (
-                reg["estado"]
-                if reg
-                else "Sin registrar"
-            )
-
-            opciones = [
-                "Sin registrar",
-                "presente",
-                "ausente",
-                "justificado"
-            ]
-
-            estado = st.selectbox(
-                alumno_nombre(alumno["id"]),
-                opciones,
-                index=opciones.index(actual),
-                key=(
-                    "as_"
-                    + str(alumno["id"])
-                    + "_"
-                    + iso
-                    + "_"
-                    + str(aid)
+        with st.form(f"form_asistencia_{aid}_{iso}"):
+            nuevos = {}
+        
+            for alumno in alumnos_asignacion(aid):
+                reg = asistencia_existente(alumno["id"], aid, iso)
+                actual = reg["estado"] if reg else "Sin registrar"
+        
+                nuevos[alumno["id"]] = st.selectbox(
+                    alumno_nombre(alumno["id"]),
+                    opciones,
+                    index=opciones.index(actual),
+                    key=f"as_{alumno['id']}_{iso}_{aid}",
                 )
-            )
-
-            if estado != "Sin registrar":
-
-                if reg:
-
+        
+            guardar = st.form_submit_button("Guardar asistencia")
+        
+        if guardar:
+            for alumno_id, estado in nuevos.items():
+                reg = asistencia_existente(alumno_id, aid, iso)
+        
+                if estado == "Sin registrar":
+                    if reg:
+                        st.session_state.asistencias.remove(reg)
+                elif reg:
                     reg["estado"] = estado
-
                 else:
-
                     st.session_state.asistencias.append({
-                        "id": siguiente_id(
-                            st.session_state.asistencias
-                        ),
-                        "alumno_id": alumno["id"],
+                        "id": siguiente_id(st.session_state.asistencias),
+                        "alumno_id": alumno_id,
                         "asignacion_id": aid,
                         "fecha": iso,
-                        "estado": estado
+                        "estado": estado,
                     })
+        
+            st.success("Asistencia guardada.")
 
 
 # ============================================================
